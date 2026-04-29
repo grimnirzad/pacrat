@@ -1,0 +1,35 @@
+matt 
+start trying to create pacrat in github
+join chatgpt
+redo framework
+create a new github account that we both can log in as. make dev-grimnirvandcdadzerdous as collabs
+
+optimize controls
+-start
+-Update WASD buttons.  Greater spacing would allow for better control and optimize screen usage. Instead of WASD stacked, layout could be horizontal and buttons could be larger.
+-Capture swype events to move pacrat.
+
+reason for pellets
+power ups
+-gun
+-dive
+-Mines
+
+better control scheme (phone tilt?)
+create new emojis
+
+GROWING ROOMS
+
+In general
+-Update pacrat death animation to reflect original pacman.  Pacrat folds to zero.
+-Introduce sounds
+-Add profile option
+
+ghost gets stuck in corner
+
+
+change lives icon
+growing levels
+
+ENEMY TYPES
+
