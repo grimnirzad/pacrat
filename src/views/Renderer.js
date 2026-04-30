@@ -3,39 +3,25 @@
 // the model layer and paints the frame. Owns ctx, owns its own frame
 // counter for time-based visuals (dot pulsing, frightened blink cadence),
 // reads everything else directly off the model objects.
-//
-// No computation that advances state lives here. `#frame` just ticks up
-// as a clock for visual effects — it's not gameplay-relevant and nothing
-// outside Renderer reads it.
 
 import { TILE } from '../models/Maze.js';
 import { FRIGHT_WARN_FRAMES } from '../controllers/ModeScheduler.js';
 
-// Rendering constants. Match the grid CELL size from the original layout.
 const CELL = 20;
-const WALL_COLOR  = '#1a1aff';
-const WALL_GLOW   = '#2233ff';
-const DOT_COLOR   = '#FFD4A0';
+const WALL_COLOR   = '#1a1aff';
+const WALL_GLOW    = '#2233ff';
+const DOT_COLOR    = '#FFD4A0';
 const PACMAN_COLOR = '#FFD700';
 
 export class Renderer {
-  /**
-   * @param canvas — the <canvas> element. Renderer is the only class that
-   *                 touches it; sub-draw methods use this.#ctx internally.
-   */
   constructor(canvas) {
     this.#canvas = canvas;
     this.#ctx = canvas.getContext('2d');
   }
 
   #canvas; #ctx;
-  #frame = 0;  // render-clock; incremented each draw(). Not gameplay state.
+  #frame = 0;
 
-  /**
-   * Paint one frame. Called every tick by Game with fresh model references.
-   *
-   * @param scene — { maze, pacman, ghosts, modeScheduler, stateName }
-   */
   draw(scene) {
     this.#frame++;
     this.#clear();
@@ -62,9 +48,6 @@ export class Renderer {
         const x = c * CELL, y = r * CELL;
         const t = maze.tileAt(c, r);
         if (t === TILE.WALL) {
-          // Layered fill produces the neon-border effect without needing
-          // a separate stroke pass — fill a block, overlay a slightly
-          // brighter inner square, then restore the outer color for depth.
           ctx.fillStyle = WALL_COLOR;
           ctx.fillRect(x, y, CELL, CELL);
           ctx.fillStyle = WALL_GLOW;
@@ -77,8 +60,6 @@ export class Renderer {
           ctx.arc(x + CELL / 2, y + CELL / 2, 2, 0, Math.PI * 2);
           ctx.fill();
         } else if (t === TILE.PELLET) {
-          // Pulse radius with a sine wave driven by the render frame counter.
-          // Time-based but not gameplay — pellet value is constant regardless.
           const pulse = 5 + Math.sin(this.#frame * 0.2) * 1;
           ctx.fillStyle = DOT_COLOR;
           ctx.shadowColor = DOT_COLOR;
@@ -103,9 +84,6 @@ export class Renderer {
     const r = CELL / 2 - 1;
 
     if (pacman.dead) {
-      // Death spiral: mouth opens wider as deathTimer advances, until the
-      // whole shape is swept away. Reading deathTimer directly because it's
-      // legitimately gameplay state (StateMachine gates respawn on it).
       const pct = Math.min(pacman.deathTimer / 60, 1);
       const sweep = Math.PI * (1 + pct);
       ctx.fillStyle = PACMAN_COLOR;
@@ -120,9 +98,6 @@ export class Renderer {
       return;
     }
 
-    // Facing angle derived from direction vector. If Pacman is stopped
-    // (DIR.NONE or pressed against a wall with no movement), the angle
-    // stays at whatever was last set, which is fine visually.
     let angle = 0;
     const [dx, dy] = pacman.dir;
     if (dx === 1)       angle = 0;
@@ -150,10 +125,8 @@ export class Renderer {
     const ctx = this.#ctx;
     const gx = ghost.x * CELL + CELL / 2;
     const gy = ghost.y * CELL + CELL / 2;
-    const r = CELL / 2 - 1;
+    const r  = CELL / 2 - 1;
 
-    // Decide visual state. Order matters — eaten wins over frightened
-    // (eyes-only during return) and frightened wins over normal.
     const visualState = this.#resolveGhostVisualState(ghost, modeScheduler);
 
     if (visualState === 'eaten') {
@@ -161,26 +134,20 @@ export class Renderer {
       return;
     }
 
-    // Body
     const bodyColor = this.#resolveGhostBodyColor(ghost, visualState);
-    ctx.fillStyle = bodyColor;
+    ctx.fillStyle   = bodyColor;
     ctx.shadowColor = bodyColor;
-    ctx.shadowBlur = visualState === 'normal' ? 12 : 5;
+    ctx.shadowBlur  = visualState === 'normal' ? 12 : 5;
     this.#drawGhostBody(gx, gy, r);
-    ctx.shadowBlur = 0;
+    ctx.shadowBlur  = 0;
 
-    // Face
     if (visualState === 'normal') {
-      this.#drawGhostEyes(gx, gy, pacman, ghost);
+      this.#drawCharacter(ghost.name, gx, gy, ghost.color, pacman, ghost);
     } else {
       this.#drawFrightenedFace(gx, gy);
     }
   }
 
-  /** Decide which visual state to paint the ghost in.
-   *  'normal' | 'frightened' | 'frightened-ending' | 'eaten'
-   *  Frightened-ending is the white-flash warning during the last
-   *  FRIGHT_WARN_FRAMES frames of the frightened window. */
   #resolveGhostVisualState(ghost, modeScheduler) {
     if (ghost.lifeState === 'eaten') return 'eaten';
     if (!ghost.frightened) return 'normal';
@@ -191,8 +158,6 @@ export class Renderer {
   #resolveGhostBodyColor(ghost, visualState) {
     if (visualState === 'frightened') return '#0000CC';
     if (visualState === 'frightened-ending') {
-      // Alternate white/blue every ~200ms — use the render frame counter
-      // so the flash cadence is independent of gameplay speed.
       return Math.floor(this.#frame / 12) % 2 === 0 ? '#fff' : '#0000CC';
     }
     return ghost.color;
@@ -201,10 +166,10 @@ export class Renderer {
   #drawGhostBody(gx, gy, r) {
     const ctx = this.#ctx;
     ctx.beginPath();
-    ctx.arc(gx, gy - 2, r, Math.PI, 0);          // rounded top
+    ctx.arc(gx, gy - 2, r, Math.PI, 0);
     const bottom = gy - 2 + r;
-    const waves = 3;
-    for (let i = 0; i <= waves; i++) {            // wavy bottom fringe
+    const waves  = 3;
+    for (let i = 0; i <= waves; i++) {
       const wx = (gx - r) + (i * (r * 2 / waves));
       const wy = i % 2 === 0 ? bottom : bottom - 5;
       ctx.lineTo(wx, wy);
@@ -214,25 +179,173 @@ export class Renderer {
     ctx.fill();
   }
 
-  /** Normal-mode eyes: whites plus blue pupils tracking Pacman. */
+  // ================================================================
+  //  CHARACTER-SPECIFIC FACES
+  // ================================================================
+
+  #drawCharacter(name, gx, gy, color, pacman, ghost) {
+    switch (name) {
+      case 'blinky': this.#drawWarrior(gx, gy, color, pacman, ghost); break;
+      case 'pinky':  this.#drawThief(gx, gy, color, pacman, ghost);   break;
+      case 'inky':   this.#drawMage(gx, gy, color, pacman, ghost);    break;
+      case 'clyde':  this.#drawHealer(gx, gy, color, pacman, ghost);  break;
+      default:       this.#drawGhostEyes(gx, gy, pacman, ghost);      break;
+    }
+  }
+
+  // ---- Warrior (Blinky/red) — horned helmet, angry brow ----
+  #drawWarrior(gx, gy, color, pacman, ghost) {
+    const ctx = this.#ctx;
+    const dark = '#880000';
+
+    // Helmet band
+    ctx.fillStyle = dark;
+    ctx.fillRect(gx - 8, gy - 12, 16, 5);
+
+    // Horns
+    ctx.fillStyle = dark;
+    ctx.beginPath(); ctx.moveTo(gx - 8, gy - 12); ctx.lineTo(gx - 12, gy - 20); ctx.lineTo(gx - 4, gy - 12); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(gx + 8, gy - 12); ctx.lineTo(gx + 12, gy - 20); ctx.lineTo(gx + 4,  gy - 12); ctx.fill();
+
+    // Eyes
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(gx - 4, gy - 5, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(gx + 4, gy - 5, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
+    this.#drawPupils(gx, gy - 5, pacman, ghost);
+
+    // Angry brow
+    ctx.strokeStyle = dark;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(gx - 8, gy - 10); ctx.lineTo(gx - 1, gy - 8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(gx + 8, gy - 10); ctx.lineTo(gx + 1, gy - 8); ctx.stroke();
+  }
+
+  // ---- Thief (Pinky/pink) — dark hood, eye mask ----
+  #drawThief(gx, gy, color, pacman, ghost) {
+    const ctx = this.#ctx;
+
+    // Hood
+    ctx.fillStyle = '#883399';
+    ctx.beginPath();
+    ctx.moveTo(gx - 9, gy - 12);
+    ctx.quadraticCurveTo(gx, gy - 24, gx + 9, gy - 12);
+    ctx.fill();
+
+    // Mask
+    ctx.fillStyle = '#1a0020';
+    ctx.fillRect(gx - 9, gy - 9, 18, 6);
+
+    // Eyes peering above mask
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(gx - 4, gy - 10, 3, 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(gx + 4, gy - 10, 3, 3, 0, 0, Math.PI * 2); ctx.fill();
+    this.#drawPupils(gx, gy - 10, pacman, ghost, 1.2);
+
+    // Smirk
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(gx - 3, gy - 1); ctx.quadraticCurveTo(gx + 1, gy + 3, gx + 5, gy); ctx.stroke();
+  }
+
+  // ---- Mage (Inky/cyan) — pointy hat, star ----
+  #drawMage(gx, gy, color, pacman, ghost) {
+    const ctx = this.#ctx;
+
+    // Hat brim
+    ctx.fillStyle = '#006688';
+    ctx.fillRect(gx - 10, gy - 14, 20, 4);
+
+    // Hat cone
+    ctx.fillStyle = '#006688';
+    ctx.beginPath(); ctx.moveTo(gx, gy - 26); ctx.lineTo(gx - 9, gy - 14); ctx.lineTo(gx + 9, gy - 14); ctx.fill();
+
+    // Star on hat
+    ctx.fillStyle = '#ffee00';
+    this.#drawStar(gx, gy - 21, 3);
+
+    // Eyes — wide and curious
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(gx - 4, gy - 6, 4, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(gx + 4, gy - 6, 4, 4, 0, 0, Math.PI * 2); ctx.fill();
+    this.#drawPupils(gx, gy - 6, pacman, ghost);
+
+    // Raised eyebrow
+    ctx.strokeStyle = '#006688';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(gx - 8, gy - 11); ctx.quadraticCurveTo(gx - 4, gy - 14, gx, gy - 11); ctx.stroke();
+  }
+
+  // ---- Healer (Clyde/orange) — halo, cross, gentle eyes ----
+  #drawHealer(gx, gy, color, pacman, ghost) {
+    const ctx = this.#ctx;
+
+    // Halo
+    ctx.strokeStyle = '#ffee00';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.ellipse(gx, gy - 18, 9, 3, 0, 0, Math.PI * 2); ctx.stroke();
+
+    // Cross on body
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillRect(gx - 2, gy - 4, 4, 10);
+    ctx.fillRect(gx - 5, gy - 1, 10, 3);
+
+    // Rosy cheeks
+    ctx.fillStyle = 'rgba(255,150,100,0.45)';
+    ctx.beginPath(); ctx.ellipse(gx - 8, gy - 3, 3, 2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(gx + 8, gy - 3, 3, 2, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Gentle eyes
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(gx - 4, gy - 7, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(gx + 4, gy - 7, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
+    this.#drawPupils(gx, gy - 7, pacman, ghost);
+
+    // Smile
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(gx - 4, gy - 3); ctx.quadraticCurveTo(gx, gy, gx + 4, gy - 3); ctx.stroke();
+  }
+
+  // ================================================================
+  //  SHARED HELPERS
+  // ================================================================
+
+  #drawPupils(gx, eyeY, pacman, ghost, r = 1.5) {
+    const ctx  = this.#ctx;
+    const dx   = pacman.x - ghost.x;
+    const dy   = pacman.y - ghost.y;
+    const len  = Math.sqrt(dx * dx + dy * dy) || 1;
+    const ex   = dx / len, ey = dy / len;
+    ctx.fillStyle = '#00f';
+    ctx.beginPath(); ctx.arc(gx - 4 + ex * 1.5, eyeY + ey * 1.5, r, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(gx + 4 + ex * 1.5, eyeY + ey * 1.5, r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  #drawStar(cx, cy, r) {
+    const ctx = this.#ctx;
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const outerAngle = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+      const innerAngle = outerAngle + (2 * Math.PI) / 10;
+      const ox = cx + r * Math.cos(outerAngle);
+      const oy = cy + r * Math.sin(outerAngle);
+      const ix = cx + (r * 0.4) * Math.cos(innerAngle);
+      const iy = cy + (r * 0.4) * Math.sin(innerAngle);
+      i === 0 ? ctx.moveTo(ox, oy) : ctx.lineTo(ox, oy);
+      ctx.lineTo(ix, iy);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
   #drawGhostEyes(gx, gy, pacman, ghost) {
     const ctx = this.#ctx;
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.ellipse(gx - 4, gy - 4, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(gx + 4, gy - 4, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
-
-    // Pupils point toward Pacman — one-line cross-entity read, the kind
-    // we agreed is fine in the view layer (no state, no time accumulation).
-    const dx = pacman.x - ghost.x;
-    const dy = pacman.y - ghost.y;
-    const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    const ex = dx / len, ey = dy / len;
-    ctx.fillStyle = '#00f';
-    ctx.beginPath(); ctx.arc(gx - 4 + ex * 1.5, gy - 4 + ey * 1.5, 1.5, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(gx + 4 + ex * 1.5, gy - 4 + ey * 1.5, 1.5, 0, Math.PI * 2); ctx.fill();
+    this.#drawPupils(gx, gy - 4, pacman, ghost);
   }
 
-  /** Frightened face: small white eyes + zigzag mouth. */
   #drawFrightenedFace(gx, gy) {
     const ctx = this.#ctx;
     ctx.fillStyle = '#fff';
@@ -249,20 +362,11 @@ export class Renderer {
     ctx.stroke();
   }
 
-  /** Eaten-mode rendering: just eyes floating back to the house. */
   #drawGhostEyesOnly(gx, gy, pacman, ghost) {
     const ctx = this.#ctx;
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.ellipse(gx - 4, gy - 2, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(gx + 4, gy - 2, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
-    // Pupils point toward spawn-ish (or Pacman) — direction matters less
-    // here since the ghost is flying in a straight line home anyway.
-    const dx = pacman.x - ghost.x;
-    const dy = pacman.y - ghost.y;
-    const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    const ex = dx / len, ey = dy / len;
-    ctx.fillStyle = '#00f';
-    ctx.beginPath(); ctx.arc(gx - 4 + ex * 1.5, gy - 2 + ey * 1.5, 1.5, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(gx + 4 + ex * 1.5, gy - 2 + ey * 1.5, 1.5, 0, Math.PI * 2); ctx.fill();
+    this.#drawPupils(gx, gy - 2, pacman, ghost);
   }
 }
