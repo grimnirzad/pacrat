@@ -43,18 +43,21 @@ export class Game {
     });
 
     this.#stateMachine = new StateMachine({
-      ready:   { onEnter: () => this.#hud.setMessage('PRESS SPACE TO START') },
+      ready:   { onEnter: () => this.#hud.setMessage('SWIPE OR CLICK TO START') },
       playing: { onEnter: () => this.#hud.setMessage('') },
       paused:  { onEnter: () => this.#hud.setMessage('PAUSED') },
       dying:   { onEnter: () => this.#enterDying() },
       over:    { onEnter: () => this.#enterOver() },
       win:     { onEnter: () => this.#enterWin() },
+      // Waiting for player to pick a direction before resuming after death
+      respawn: { onEnter: () => this.#hud.setMessage('SWIPE TO CONTINUE') },
     }, 'ready');
 
-    this.#input.onDirection = (dir) => this.#pacman.queueDirection(dir);
-    this.#input.onStart = () => this.#handleStartPress();
-    this.#input.onGodMode = () => this.#toggleGodMode();
-    this.#input.onPause = () => this.#handlePause();
+    // Direction input starts the game when waiting, otherwise just steers
+    this.#input.onDirection = (dir) => this.#handleDirection(dir);
+    this.#input.onStart     = () => this.#handleStartPress();
+    this.#input.onGodMode   = () => this.#toggleGodMode();
+    this.#input.onPause     = () => this.#handlePause();
 
     this.#score = 0;
     this.#highScore = 0;
@@ -141,24 +144,43 @@ export class Game {
       if (this.#lives < 0 && !this.#godMode) {
         this.#stateMachine.transition('over');
       } else {
+        // Respawn entities but wait for player direction before moving
         this.#respawnRound();
-        this.#stateMachine.transition('playing');
+        this.#stateMachine.transition('respawn');
       }
     }, DEATH_ANIMATION_MS);
   }
 
   #enterOver() {
     this.#updateHighScore();
-    this.#hud.setMessage('GAME OVER - SPACE');
+    this.#hud.setMessage('GAME OVER - SWIPE TO RESTART');
   }
 
   #enterWin() {
     this.#updateHighScore();
     if (this.#levelIndex < LEVELS.length - 1) {
-      this.#hud.setMessage('LEVEL CLEAR! SPACE');
+      this.#hud.setMessage('LEVEL CLEAR! SWIPE');
     } else {
-      this.#hud.setMessage('YOU WIN! SPACE');
+      this.#hud.setMessage('YOU WIN! SWIPE');
     }
+  }
+
+  // ================================================================
+  //  DIRECTION HANDLER
+  // ================================================================
+
+  // Direction input does double duty: starts the game when waiting,
+  // and steers Pacman when playing.
+  #handleDirection(dir) {
+    const s = this.#stateMachine.current;
+    if (s === 'ready' || s === 'respawn') {
+      // Queue the direction so Pacman moves the right way immediately
+      this.#pacman.queueDirection(dir);
+      this.#stateMachine.transition('playing');
+    } else if (s === 'playing') {
+      this.#pacman.queueDirection(dir);
+    }
+    // Ignore direction input in all other states
   }
 
   // ================================================================
@@ -186,20 +208,21 @@ export class Game {
 
   #handleStartPress() {
     const s = this.#stateMachine.current;
-    if (s === 'ready' || s === 'over') {
-      this.#resetGame();
+    if (s === 'ready') {
+      // Space still works to start — but no direction queued, Pacman waits
       this.#stateMachine.transition('playing');
+    } else if (s === 'over') {
+      this.#resetGame();
+      this.#stateMachine.transition('respawn');
     } else if (s === 'win') {
       if (this.#levelIndex < LEVELS.length - 1) {
-        // More levels — advance. Score and lives carry over.
         this.#levelIndex++;
         this.#maze.loadTemplate(LEVELS[this.#levelIndex]);
         this.#respawnRound();
-        this.#stateMachine.transition('playing');
+        this.#stateMachine.transition('respawn');
       } else {
-        // Last level beaten — full restart from level 1.
         this.#resetGame();
-        this.#stateMachine.transition('playing');
+        this.#stateMachine.transition('respawn');
       }
     }
   }
@@ -221,8 +244,9 @@ export class Game {
   }
 
   // ================================================================
-  //  GOD MODE
+  //  PAUSE
   // ================================================================
+
   #handlePause() {
     const s = this.#stateMachine.current;
     if (s === 'playing') {
