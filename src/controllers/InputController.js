@@ -9,7 +9,6 @@
 // hold a reference to Game, Pacman, or anything downstream — it just fires
 // events. This is what lets us swap input sources (add gamepad support,
 // disable keyboard for a demo mode) without touching model code.
-
 import { DIR } from '../const/direction.js';
 
 // Keys that map to directions. Arrow keys and WASD both supported — WASD
@@ -26,6 +25,10 @@ const KEY_TO_DIR = {
   s:          DIR.DOWN,
 };
 
+// Minimum px distance a finger must travel to count as a swipe.
+// Too low → accidental swipes on tap; too high → sluggish feel.
+const SWIPE_THRESHOLD = 20;
+
 export class InputController {
   /**
    * @param buttons — map of direction → DOM element for the mobile D-pad.
@@ -39,7 +42,9 @@ export class InputController {
     this.onStart = () => {};
     this.onGodMode = () => {};
     this.onPause = () => {};
+
     this.#bindKeyboard();
+    this.#bindSwipe();
     if (buttons) this.#bindButtons(buttons);
   }
 
@@ -52,24 +57,65 @@ export class InputController {
         this.onStart();
         return;
       }
-
       if (e.key === 'g' || e.key === 'G') {
         this.onGodMode();
         return;
       }
-
       if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
         e.preventDefault();
         this.onPause();
         return;
       }
-
       const dir = KEY_TO_DIR[e.key];
       if (dir) {
         e.preventDefault();   // arrow keys also scroll the page by default
         this.onDirection(dir);
       }
     });
+  }
+
+  #bindSwipe() {
+    // Track where the finger landed on touchstart, then on touchend work out
+    // which direction the finger moved. Only the dominant axis counts — if
+    // the user swipes mostly right with a slight downward drift, it's RIGHT.
+    let startX = null;
+    let startY = null;
+
+    document.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+    }, { passive: true });
+
+    document.addEventListener('touchend', (e) => {
+      if (startX === null) return;
+
+      const t = e.changedTouches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+      startX = null;
+      startY = null;
+
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
+
+      // Ignore taps or very short drags — treat as a start/restart tap instead
+      if (absDx < SWIPE_THRESHOLD && absDy < SWIPE_THRESHOLD) {
+        this.onStart();
+        return;
+      }
+
+      // Pick the dominant axis, then the sign within that axis
+      let dir;
+      if (absDx > absDy) {
+        dir = dx > 0 ? DIR.RIGHT : DIR.LEFT;
+      } else {
+        dir = dy > 0 ? DIR.DOWN : DIR.UP;
+      }
+
+      this.onStart();       // harmless if game isn't waiting to start
+      this.onDirection(dir);
+    }, { passive: true });
   }
 
   #bindButtons({ up, down, left, right }) {
