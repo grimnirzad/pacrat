@@ -488,13 +488,13 @@
       // ---- How to Play content ------------------------------------
       // Each entry: { keys, description }
       howToPlay: [
-        { keys: '← → ↑ ↓',     description: 'Move Pacrat through the maze' },
-        { keys: 'W A S D',       description: 'Alternative movement keys' },
-        { keys: 'SPACE',         description: 'Start game / restart after game over' },
+        { keys: 'SWIPE',         description: 'Move Pacrat in any direction' },
+        { keys: 'CLICK / TAP',   description: 'Click a side of the screen to move that way' },
+        { keys: 'SWIPE / TAP',   description: 'Start game or restart after game over' },
         { keys: 'P / ESC',       description: 'Pause & unpause the game' },
         { keys: 'G',             description: 'Toggle god mode (no death)' },
-        { keys: 'EAT PELLET',    description: 'Frightens all ghosts for a short time' },
-        { keys: 'EAT GHOST',     description: '200 → 400 → 800 → 1600 pts per ghost' },
+        { keys: 'EAT PELLET',    description: 'Frightens all enemies for a short time' },
+        { keys: 'EAT ENEMY',     description: '200 → 400 → 800 → 1600 pts per enemy' },
         { keys: 'CLEAR MAZE',    description: 'Advance to the next level' },
       ],
 
@@ -535,7 +535,8 @@
         // REPLACE with your game init, e.g.:
         //   window.location.href = 'game.html';
         //   startGame();
-  window.location.href = 'game.html';
+        console.log('[SPLASH] START GAME selected');
+        alert('Hook onStart() in SPLASH_CONFIG to launch your game!');
       },
 
       onOption(id, value) {
